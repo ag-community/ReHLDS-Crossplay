@@ -24,6 +24,7 @@ test:
 release: build
     @rm -rf publish/bin/linux32 publish/hlsdk
     @mkdir -p publish/bin/linux32/valve/dlls
+    @cp rehlds/lib/linux32/libsteam_api.so publish/bin/linux32/
     @cp build/rehlds/engine_i486.so publish/bin/linux32/
     @cp build/rehlds/dedicated/hlds_linux publish/bin/linux32/
     @cp build/rehlds/HLTV/Console/hltv publish/bin/linux32/
