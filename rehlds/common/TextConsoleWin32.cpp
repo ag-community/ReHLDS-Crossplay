@@ -81,6 +81,11 @@ CTextConsoleWin32::~CTextConsoleWin32()
 
 bool CTextConsoleWin32::Init(IBaseSystem *system)
 {
+	if (!AllocConsole())
+		m_System = system;
+
+	SetTitle(m_System ? m_System->GetName() : "Console");
+
 	hinput = GetStdHandle(STD_INPUT_HANDLE);
 	houtput = GetStdHandle(STD_OUTPUT_HANDLE);
 
@@ -89,6 +94,7 @@ bool CTextConsoleWin32::Init(IBaseSystem *system)
 	}
 
 	Attrib = FOREGROUND_GREEN | FOREGROUND_INTENSITY | BACKGROUND_INTENSITY;
+	SetWindowPos(GetConsoleHwnd(), HWND_TOP, 0, 0, 0, 0, SWP_NOSIZE | SWP_NOREPOSITION | SWP_SHOWWINDOW);
 
 	return CTextConsole::Init(system);
 }
@@ -105,34 +111,6 @@ void CTextConsoleWin32::SetVisible(bool visible)
 	m_ConsoleVisible = visible;
 }
 
-const char* CTextConsoleWin32::GetPipeLine() {
-	DWORD numread = 0;
-	if(!PeekNamedPipe(hinput, m_szConsoleText, ARRAYSIZE(m_szConsoleText) - 1, &numread, NULL, NULL))
-		goto GetPipeLineFailed;
-
-	if(numread == 0)
-		return nullptr;
-
-	m_szConsoleText[numread] = '\0';
-	char* newline = strstr(m_szConsoleText, "\r\n");
-	if(newline)
-		numread = newline - m_szConsoleText + 2;
-
-	if(!ReadFile(hinput, m_szConsoleText, numread, &numread, NULL))
-		goto GetPipeLineFailed;
-
-	if(newline)
-		*newline = '\0';
-
-	return m_szConsoleText;
-
-	GetPipeLineFailed:
-	if(m_System) {
-		m_System->Errorf("CTextConsoleWin32::GetPipeLine: failed to read STDIN as a pipe!\n");
-	}
-	return nullptr;
-}
-
 const char *CTextConsoleWin32::GetLine()
 {
 	while (true)
@@ -142,7 +120,13 @@ const char *CTextConsoleWin32::GetLine()
 		unsigned long numevents;
 
 		if (!GetNumberOfConsoleInputEvents(hinput, &numevents))
-			return GetPipeLine();
+		{
+			if (m_System) {
+				m_System->Errorf("CTextConsoleWin32::GetLine: !GetNumberOfConsoleInputEvents\n");
+			}
+
+			return nullptr;
+		}
 
 		if (numevents <= 0)
 			break;
@@ -270,6 +254,19 @@ void CTextConsoleWin32::SetStatusLine(const char *pszStatus)
 
 void CTextConsoleWin32::UpdateStatus()
 {
+	COORD coord;
+	DWORD dwWritten = 0;
+	WORD wAttrib[ 80 ];
+
+	for (int i = 0; i < 80; i++)
+	{
+		wAttrib[i] = Attrib; // FOREGROUND_GREEN | FOREGROUND_INTENSITY | BACKGROUND_INTENSITY;
+	}
+
+	coord.X = coord.Y = 0;
+
+	WriteConsoleOutputAttribute(houtput, wAttrib, 80, coord, &dwWritten);
+	WriteConsoleOutputCharacter(houtput, statusline, 80, coord, &dwWritten);
 }
 
 void CTextConsoleWin32::SetTitle(const char *pszTitle)

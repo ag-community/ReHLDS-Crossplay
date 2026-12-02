@@ -289,8 +289,6 @@ public:
 	virtual struct server_log_s *GetLog();
 	virtual bool IsSecure();
 	virtual void SetSecure(bool value);
-	virtual int GetHunkSize();
-	virtual byte* GetHunkBase();
 };
 
 class CRehldsServerData : public IRehldsServerData {
@@ -351,7 +349,6 @@ public:
 	virtual sizebuf_t *GetMulticastBuf();
 	virtual sizebuf_t *GetSpectatorBuf();
 	virtual sizebuf_t *GetSignonBuf();
-	virtual void SetGameType(GameType_e gameType);
 };
 
 extern CGameClient** g_GameClients;

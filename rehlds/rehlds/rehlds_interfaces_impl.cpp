@@ -139,7 +139,7 @@ client_t* EXT_FUNC CGameClient::GetClient()
 
 bool EXT_FUNC CGameClient::IsFakeClient()
 {
-	return m_pClient->fakeclient != FALSE;
+	return m_pClient->fakeclient;
 }
 
 void EXT_FUNC CGameClient::SetFakeClient(bool state)
@@ -149,7 +149,7 @@ void EXT_FUNC CGameClient::SetFakeClient(bool state)
 
 bool EXT_FUNC CGameClient::IsFullyConnected()
 {
-	return m_pClient->fully_connected != FALSE;
+	return m_pClient->fully_connected;
 }
 
 void EXT_FUNC CGameClient::SetFullyConnected(bool state)
@@ -617,14 +617,6 @@ int EXT_FUNC CRehldsServerStatic::GetIndexOfClient_t(client_t* client)
 	return int(client - g_psvs.clients);
 }
 
-int EXT_FUNC CRehldsServerStatic::GetHunkSize() {
-	return hunk_size;
-}
-
-byte* EXT_FUNC CRehldsServerStatic::GetHunkBase() {
-	return hunk_base;
-}
-
 
 
 const char* EXT_FUNC CRehldsServerData::GetModelName() {
@@ -875,10 +867,6 @@ sizebuf_t *EXT_FUNC CRehldsServerData::GetSpectatorBuf()
 sizebuf_t *EXT_FUNC CRehldsServerData::GetSignonBuf()
 {
 	return &g_psv.signon;
-}
-
-void EXT_FUNC CRehldsServerData::SetGameType(GameType_e gameType) {
-	g_eGameType = gameType;
 }
 
 void Rehlds_Interfaces_FreeClients()

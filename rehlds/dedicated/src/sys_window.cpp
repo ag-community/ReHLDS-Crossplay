@@ -243,9 +243,8 @@ void Sys_WriteProcessIdFile()
 	;
 }
 
-int main()
+int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine, int nShowCmd)
 {
-	auto lpCmdLine = GetCommandLineA();
 #ifdef LAUNCHER_FIXES
 	return CatchAndWriteMiniDump([=]()
 	{

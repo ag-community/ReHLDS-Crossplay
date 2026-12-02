@@ -246,15 +246,6 @@ public:
 
 #ifndef REHLDS_SELF
 struct client_t;
-enum GameType_e {
-	GT_Unitialized,
-	GT_CZero,
-	GT_CZeroRitual,
-	GT_TerrorStrike,
-	GT_TFC,
-	GT_HL1,
-	GT_CStrike
-};
 #endif
 
 class IRehldsServerStatic {
@@ -273,8 +264,6 @@ public:
 	virtual struct server_log_s *GetLog() = 0;
 	virtual bool IsSecure() = 0;
 	virtual void SetSecure(bool value) = 0;
-	virtual int GetHunkSize() = 0;
-	virtual byte* GetHunkBase() = 0;
 };
 
 class IRehldsServerData {
@@ -337,5 +326,4 @@ public:
 	virtual sizebuf_t *GetMulticastBuf() = 0;
 	virtual sizebuf_t *GetSpectatorBuf() = 0;
 	virtual sizebuf_t *GetSignonBuf() = 0;
-	virtual void SetGameType(GameType_e gameType) = 0;
 };

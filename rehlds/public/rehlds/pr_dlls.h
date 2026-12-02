@@ -36,7 +36,7 @@ const int MAX_EXTENSION_DLL = 50;
 typedef struct functiontable_s
 {
 	uint32 pFunction;
-	const char *pFunctionName;
+	char *pFunctionName;
 } functiontable_t;
 
 typedef struct extensiondll_s

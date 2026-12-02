@@ -176,7 +176,7 @@ void SV_GetPlayerHulls(void)
 void Host_InitializeGameDLL(void)
 {
 	Cbuf_Execute();
-	NET_Config(g_bIsDedicatedServer);
+	NET_Config(g_psvs.maxclients > 1);
 
 	if (g_psvs.dll_initialized)
 	{
@@ -904,7 +904,7 @@ void Host_Map(qboolean bIsDemo, char *mapstring, char *mapName, qboolean loadGam
 		ContinueLoadingProgressBar("Server", 7, 0.0);
 		if (loadGame)
 		{
-			if (!LoadGamestate(mapName, 0))
+			if (!LoadGamestate(mapName, 1))
 				SV_LoadEntities();
 			g_psv.paused = TRUE;
 			g_psv.loadgame = TRUE;
@@ -1272,12 +1272,12 @@ int Host_ValidSave(void)
 		Con_Printf("Not playing a local game.\n");
 		return 0;
 	}
-	if (!SV_IsSaveRestoreGame())
+	if (g_psvs.maxclients != 1)
 	{
 		Con_Printf("Can't save multiplayer games.\n");
 		return 0;
 	}
-	if (g_pcls.state != ca_active && g_pcls.state != ca_dedicated)
+	if (g_pcls.state != ca_active || g_pcls.signon != 2)
 	{
 		Con_Printf("Can't save during transition.\n");
 		return 0;
@@ -1287,14 +1287,10 @@ int Host_ValidSave(void)
 		Con_Printf("Can't save in intermission.\n");
 		return 0;
 	}
-	for (int i = 0; i < g_psvs.maxclients; i++)
+	if (g_psvs.clients->active && g_psvs.clients->edict->v.health <= 0.0)
 	{
-		client_t *cl = &g_psvs.clients[i];
-		if (cl->active && cl->edict->v.health <= 0.0)
-		{
-			Con_Printf("Can't savegame with a dead player\n");
-			return 0;
-		}
+		Con_Printf("Can't savegame with a dead player\n");
+		return 0;
 	}
 	return 1;
 }
@@ -1374,10 +1370,6 @@ qboolean SaveGameSlot(const char *pSaveName, const char *pSaveComment)
 		return FALSE;
 
 	SaveExit(pSaveData);
-
-	for (i = 0; i < g_psvs.maxclients; i++)
-		SavePlayerState(&g_psvs.clients[i]);
-
 	pSaveData = SaveInit(0);
 
 	Q_snprintf(hlPath, sizeof(hlPath), "%s*.HL?", Host_SaveGameDirectory());
@@ -1391,15 +1383,43 @@ qboolean SaveGameSlot(const char *pSaveName, const char *pSaveComment)
 	gEntityInterface.pfnSaveWriteFields(pSaveData, "GameHeader", &gameHeader, gGameHeaderDescription, ARRAYSIZE(gGameHeaderDescription));
 	gEntityInterface.pfnSaveGlobalState(pSaveData);
 
-	pTokenData = pSaveData->pCurrentData;
+	pTokenData = NULL;
 	for (i = 0; i < pSaveData->tokenCount; i++)
 	{
-		while(pSaveData->pTokens[i] && *pSaveData->pTokens[i]) {
-			*pSaveData->pCurrentData++ = *pSaveData->pTokens[i]++;
+		if (pSaveData->pTokens[i])
+		{
+			pSaveData->size += Q_strlen(pSaveData->pTokens[i]) + 1;
+			if (pSaveData->size > pSaveData->bufferSize)
+			{
+				Con_Printf("Token Table Save/Restore overflow!");
+				pSaveData->size = pSaveData->bufferSize;
+				break;
+			}
+			pTokenData = pSaveData->pCurrentData;
+			do
+			{
+				*pTokenData++ = *pSaveData->pTokens[i]++;
+			}
+			while (*pSaveData->pTokens[i]);
+			pSaveData->pCurrentData = pTokenData;
 		}
-		*pSaveData->pCurrentData++ = 0;
+		else
+		{
+			if (pSaveData->size + 1 > pSaveData->bufferSize)
+			{
+				Con_Printf("Token Table Save/Restore overflow!");
+				pSaveData->size = pSaveData->bufferSize;
+				break;
+			}
+			pTokenData = pSaveData->pCurrentData;
+			*pTokenData = 0;
+			pSaveData->pCurrentData = pTokenData + 1;
+		}
 	}
 	pSaveData->tokenSize = (int)(pSaveData->pCurrentData - pTokenData);
+
+	if (pSaveData->size < pSaveData->bufferSize)
+		pSaveData->size -= pSaveData->tokenSize;
 
 	Q_snprintf(name, 252, "%s%s", Host_SaveGameDirectory(), pSaveName);
 	COM_DefaultExtension(name, ".sav");
@@ -1410,25 +1430,21 @@ qboolean SaveGameSlot(const char *pSaveName, const char *pSaveComment)
 		Host_SaveAgeList(pSaveName, 1);
 
 	pFile = FS_OpenPathID(name, "wb", "GAMECONFIG");
-	if (pFile)
-	{
-		tag = SAVEGAME_HEADER;
-		FS_Write(&tag, sizeof(int), 1, pFile);
-		tag = SAVEGAME_VERSION;
-		FS_Write(&tag, sizeof(int), 1, pFile);
-		FS_Write(&pSaveData->size, sizeof(int), 1, pFile);
-		FS_Write(&pSaveData->tokenCount, sizeof(int), 1, pFile);
-		FS_Write(&pSaveData->tokenSize, sizeof(int), 1, pFile);
-		FS_Write(pTokenData, pSaveData->tokenSize, 1, pFile);
-		FS_Write(pSaveData->pBaseData, pSaveData->size, 1, pFile);
-		DirectoryCopy(hlPath, pFile);
-		FS_Close(pFile);
-	}
-	else
-		Con_Printf("Unable to open save game file %s.\n", name);
+
+	tag = SAVEGAME_HEADER;
+	FS_Write(&tag, sizeof(int), 1, pFile);
+	tag = SAVEGAME_VERSION;
+	FS_Write(&tag, sizeof(int), 1, pFile);
+	FS_Write(&pSaveData->size, sizeof(int), 1, pFile);
+	FS_Write(&pSaveData->tokenCount, sizeof(int), 1, pFile);
+	FS_Write(&pSaveData->tokenSize, sizeof(int), 1, pFile);
+	FS_Write(pSaveData->pCurrentData, pSaveData->tokenSize, 1, pFile);
+	FS_Write(pSaveData->pBaseData, pSaveData->size, 1, pFile);
+	DirectoryCopy(hlPath, pFile);
+	FS_Close(pFile);
 	SaveExit(pSaveData);
 
-	return pFile != NULL;
+	return TRUE;
 }
 
 void Host_Savegame_f(void)
@@ -1449,10 +1465,7 @@ void Host_Savegame_f(void)
 		Con_DPrintf("Relative pathnames are not allowed.\n");
 		return;
 	}
-	if(g_pSaveGameCommentFunc)
-		g_pSaveGameCommentFunc(szTemp, 80);
-	else
-		Q_strlcpy(szTemp, g_psv.name);
+	g_pSaveGameCommentFunc(szTemp, 80);
 	Q_snprintf(szComment, sizeof(szComment) - 1,"%-64.64s %02d:%02d", szTemp, (int)(g_psv.time / 60.0), (int)fmod(g_psv.time, 60.0));
 	SaveGameSlot(Cmd_Argv(1), szComment);
 	CL_HudMessage("GAMESAVED");
@@ -1465,10 +1478,7 @@ void Host_AutoSave_f(void)
 
 	if (Host_ValidSave())
 	{
-		if(g_pSaveGameCommentFunc)
-			g_pSaveGameCommentFunc(szTemp, 80);
-		else
-			Q_strlcpy(szTemp, g_psv.name);
+		g_pSaveGameCommentFunc(szTemp, 80);
 		Q_snprintf(szComment, sizeof(szComment) - 1, "%-64.64s %02d:%02d", szTemp, (int)(g_psv.time / 60.0), (int)fmod(g_psv.time, 60.0));
 		szComment[sizeof(szComment) - 1] = 0;
 		SaveGameSlot("autosave", szComment);
@@ -1641,30 +1651,14 @@ int Host_Load(const char *pName)
 	FS_Close(pFile);
 
 	Cvar_SetValue("deathmatch", 0.0);
-	if (g_psvs.maxclients == 1 || coop.value == 0.0f)
-	{
-		Cvar_SetValue("coop", 0.0);
+	Cvar_SetValue("coop", 0.0);
 
-		if (!Q_stricmp(com_gamedir,"valve")
-			|| !Q_stricmp(com_gamedir,"bshift")
-			|| !Q_stricmp(com_gamedir,"gearbox"))
-		{
-			g_psvs.maxclients = 1;
-			Cvar_SetValue("maxplayers", 1.0);
-		}
-	}
-
-	if (g_psv.active && SV_IsSaveRestoreGame())
+	if (!Q_stricmp(com_gamedir,"valve")
+		|| !Q_stricmp(com_gamedir,"bshift")
+		|| !Q_stricmp(com_gamedir,"gearbox"))
 	{
-		SV_ServerShutdown();
-		if (!SV_SpawnServer(FALSE, gameHeader.mapName, NULL))
-			return 0;
-		if (!LoadGamestate(gameHeader.mapName, 0))
-			SV_LoadEntities();
-		g_psv.paused = TRUE;
-		g_psv.loadgame = TRUE;
-		SV_ActivateServer(0);
-		return 1;
+		g_psvs.maxclients = 1;
+		Cvar_SetValue("maxplayers", 1.0);
 	}
 
 	Q_snprintf(name, sizeof(name), "map %s\n", gameHeader.mapName);
@@ -1673,60 +1667,15 @@ int Host_Load(const char *pName)
 	return 1;
 }
 
-static qboolean SaveWriteGamestateFile(SAVERESTOREDATA *pSaveData, char *name)
+SAVERESTOREDATA *SaveGamestate(void)
 {
+	char name[256];
 	char *pTableData;
 	char *pTokenData;
 	FILE *pFile;
 	int i;
 	int dataSize;
 	int tableSize;
-
-	dataSize = pSaveData->size;
-
-	pTableData = pSaveData->pCurrentData;
-	for (i = 0; i < pSaveData->tableCount; i++)
-		gEntityInterface.pfnSaveWriteFields(pSaveData, "ETABLE", &pSaveData->pTable[i], gEntityTableDescription, ARRAYSIZE(gEntityTableDescription));
-
-	tableSize = pSaveData->pCurrentData - pTableData;
-
-	pTokenData = pSaveData->pCurrentData;
-	for (i = 0; i < pSaveData->tokenCount; i++)
-	{
-		while(pSaveData->pTokens[i] && *pSaveData->pTokens[i]) {
-			*pSaveData->pCurrentData++ = *pSaveData->pTokens[i]++;
-		}
-		*pSaveData->pCurrentData++ = 0;
-	}
-	pSaveData->tokenSize = (int)(pSaveData->pCurrentData - pTokenData);
-
-	COM_CreatePath(name);
-	pFile = FS_OpenPathID(name, "wb", "GAMECONFIG");
-	if (!pFile)
-	{
-		Con_Printf("Unable to open save game file %s.", name);
-		return FALSE;
-	}
-
-	i = SAVEFILE_HEADER;
-	FS_Write(&i, sizeof(int), 1, pFile);
-	i = SAVEGAME_VERSION;
-	FS_Write(&i, sizeof(int), 1, pFile);
-	FS_Write(&pSaveData->size, sizeof(int), 1, pFile);
-	FS_Write(&pSaveData->tableCount, sizeof(int), 1, pFile);
-	FS_Write(&pSaveData->tokenCount, sizeof(int), 1, pFile);
-	FS_Write(&pSaveData->tokenSize, sizeof(int), 1, pFile);
-	FS_Write(pTokenData, pSaveData->tokenSize, 1, pFile);
-	FS_Write(pTableData, tableSize, 1, pFile);
-	FS_Write(pSaveData->pBaseData, dataSize, 1, pFile);
-	FS_Close(pFile);
-	return TRUE;
-}
-
-SAVERESTOREDATA *SaveGamestate(void)
-{
-	char name[256];
-	int i;
 	edict_t *pent;
 	SAVE_HEADER header;
 	SAVERESTOREDATA *pSaveData;
@@ -1784,13 +1733,15 @@ SAVERESTOREDATA *SaveGamestate(void)
 		}
 	}
 
+	dataSize = pSaveData->size;
+	pTableData = pSaveData->pCurrentData;
+	tableSize = 0;
+
 	for (i = 0; i < g_psv.num_edicts; i++)
 	{
 		pent = &g_psv.edicts[i];
 		pSaveData->currentIndex = i;
 		pSaveData->pTable[i].location = pSaveData->size;
-		if (SV_IsPlayerIndex(i) && !g_psvs.clients[i - 1].active && !g_psvs.clients[i - 1].connected)
-			continue;
 		if (!pent->free)
 		{
 			gEntityInterface.pfnSave(pent, pSaveData);
@@ -1798,12 +1749,51 @@ SAVERESTOREDATA *SaveGamestate(void)
 				pSaveData->pTable[i].flags |= FENTTABLE_PLAYER;
 		}
 	}
+	for (i = 0; i < g_psv.num_edicts; i++)
+		gEntityInterface.pfnSaveWriteFields(pSaveData, "ETABLE", &pSaveData->pTable[i], gEntityTableDescription, ARRAYSIZE(gEntityTableDescription));
 
-	if (!SaveWriteGamestateFile(pSaveData, name))
+	pTokenData = NULL;
+	for (i = 0; i < pSaveData->tokenCount; i++)
 	{
-		SaveExit(pSaveData);
+		if (pSaveData->pTokens[i])
+		{
+			pTokenData = pSaveData->pCurrentData;
+			do
+			{
+				*pTokenData++ = *pSaveData->pTokens[i]++;
+			}
+			while (*pSaveData->pTokens[i]);
+			pSaveData->pCurrentData = pTokenData;
+		}
+		else
+		{
+			pTokenData = pSaveData->pCurrentData;
+			*pTokenData = 0;
+			pSaveData->pCurrentData = pTokenData + 1;
+		}
+	}
+	pSaveData->tokenSize = (int)(pSaveData->pCurrentData - pTokenData);
+
+	COM_CreatePath(name);
+	pFile = FS_OpenPathID(name, "wb", "GAMECONFIG");
+	if (!pFile)
+	{
+		Con_Printf("Unable to open save game file %s.", name);
 		return NULL;
 	}
+
+	i = SAVEFILE_HEADER;
+	FS_Write(&i, sizeof(int), 1, pFile);
+	i = SAVEGAME_VERSION;
+	FS_Write(&i, sizeof(int), 1, pFile);
+	FS_Write(&pSaveData->size, sizeof(int), 1, pFile);
+	FS_Write(&pSaveData->tableCount, sizeof(int), 1, pFile);
+	FS_Write(&pSaveData->tokenCount, sizeof(int), 1, pFile);
+	FS_Write(&pSaveData->tokenSize, sizeof(int), 1, pFile);
+	FS_Write(pSaveData->pCurrentData, pSaveData->tokenSize, 1, pFile);
+	FS_Write(pTableData, tableSize, 1, pFile);
+	FS_Write(pSaveData->pBaseData, dataSize, 1, pFile);
+	FS_Close(pFile);
 	EntityPatchWrite(pSaveData, g_psv.name);
 
 	Q_snprintf(name, sizeof(name), "%s%s.HL2", Host_SaveGameDirectory(), g_psv.name);
@@ -1834,14 +1824,6 @@ void EntityInit(edict_t *pEdict, int className)
 SAVERESTOREDATA *LoadSaveData(const char *level)
 {
 	char name[MAX_PATH];
-
-	Q_snprintf(name, sizeof(name), "%s%s.HL1", Host_SaveGameDirectory(), level);
-	COM_FixSlashes(name);
-	return LoadSaveDataFile(name, level);
-}
-
-SAVERESTOREDATA *LoadSaveDataFile(const char *name, const char *level)
-{
 	char *pszTokenList;
 	FILE *pFile;
 	int i;
@@ -1851,6 +1833,8 @@ SAVERESTOREDATA *LoadSaveDataFile(const char *name, const char *level)
 	int tableCount;
 	SAVERESTOREDATA *pSaveData;
 
+	Q_snprintf(name, sizeof(name), "%s%s.HL1", Host_SaveGameDirectory(), level);
+	COM_FixSlashes(name);
 	Con_Printf("Loading game from %s...\n", name);
 	pFile = FS_OpenPathID(name, "rb", "GAMECONFIG");
 	if (!pFile)
@@ -1905,8 +1889,8 @@ SAVERESTOREDATA *LoadSaveDataFile(const char *name, const char *level)
 	pSaveData->connectionCount = 0;
 	pSaveData->size = 0;
 
-	pSaveData->pBaseData = (char*)(pSaveData->pTable + tableCount);
-	pSaveData->pCurrentData = (char*)(pSaveData->pTable + tableCount);
+	pSaveData->pBaseData = pszTokenList;
+	pSaveData->pCurrentData = pszTokenList;
 
 	pSaveData->fUseLandmark = 1;
 	pSaveData->bufferSize = size;
@@ -2011,7 +1995,6 @@ void EntityPatchRead(SAVERESTOREDATA *pSaveData, const char *level)
 		FS_Read(&entityId, 4, 1, pFile);
 		pSaveData->pTable[entityId].flags = FENTTABLE_REMOVED;
 	}
-	FS_Close(pFile);
 }
 
 int LoadGamestate(char *level, int createPlayers)
@@ -2049,12 +2032,15 @@ int LoadGamestate(char *level, int createPlayers)
 		{
 			if (pEntInfo->id)
 			{
-				if (!(pEntInfo->flags & FENTTABLE_PLAYER))
-					pent = CreateNamedEntity(pEntInfo->classname);
+				if (pEntInfo->id > g_psvs.maxclients)
+					pEntInfo->pent = CreateNamedEntity(pEntInfo->classname);
 				else
 				{
-					pent = EDICT_NUM(pEntInfo->id);
-					if (createPlayers && SV_IsPlayerIndex(pEntInfo->id))
+					if (!(pEntInfo->flags & FENTTABLE_PLAYER))
+						Sys_Error("%s: ENTITY IS NOT A PLAYER: %d\n", __func__, i);
+
+					pent = g_psvs.clients[pEntInfo->id - 1].edict;
+					if (createPlayers && pent)
 						EntityInit(pent, pEntInfo->classname);
 					else
 						pent = NULL;
@@ -2073,7 +2059,6 @@ int LoadGamestate(char *level, int createPlayers)
 		pEntInfo = &pSaveData->pTable[i];
 		pent = pEntInfo->pent;
 
-		pSaveData->currentIndex = i;
 		pSaveData->size = pEntInfo->location;
 		pSaveData->pCurrentData = &pSaveData->pBaseData[pEntInfo->location];
 
@@ -2156,13 +2141,20 @@ int CreateEntityList(SAVERESTOREDATA *pSaveData, int levelMask)
 		if (pEntInfo->classname && pEntInfo->size && pEntInfo->id)
 		{
 			active = !!(pEntInfo->flags & levelMask);
-			if (pEntInfo->flags & FENTTABLE_PLAYER)
+			if (SV_IsPlayerIndex(pEntInfo->id))
 			{
-				if (SV_IsPlayerIndex(pEntInfo->id))
+				client_t *cl = &g_psvs.clients[pEntInfo->id - 1];
+				if (active && cl)
 				{
-					pent = EDICT_NUM(pEntInfo->id);
-					if (active)
-						EntityInit(pent, pEntInfo->classname);
+					pent = cl->edict;
+					if (pent && !pent->free)
+					{
+						if (!(pEntInfo->flags & FENTTABLE_PLAYER))
+							Sys_Error("%s: ENTITY IS NOT A PLAYER: %d\n", __func__, i);
+
+						if (cl->active)
+							EntityInit(pent, pEntInfo->classname);
+					}
 				}
 			}
 			else if (active)
@@ -2251,9 +2243,9 @@ void LoadAdjacentEntities(const char *pOldLevel, const char *pLandmarkName)
 			LandmarkOrigin(&currentLevelData, landmarkOrigin, pLandmarkName);
 			LandmarkOrigin(pSaveData, pSaveData->vecLandmarkOffset, pLandmarkName);
 
-			pSaveData->vecLandmarkOffset[0] = landmarkOrigin[0] - pSaveData->vecLandmarkOffset[0];
-			pSaveData->vecLandmarkOffset[1] = landmarkOrigin[1] - pSaveData->vecLandmarkOffset[1];
-			pSaveData->vecLandmarkOffset[2] = landmarkOrigin[2] - pSaveData->vecLandmarkOffset[2];
+			pSaveData->vecLandmarkOffset[0] -= landmarkOrigin[0];
+			pSaveData->vecLandmarkOffset[1] -= landmarkOrigin[1];
+			pSaveData->vecLandmarkOffset[2] -= landmarkOrigin[2];
 
 			if (!Q_strcmp(currentLevelData.levelList[i].mapName, pOldLevel))
 				flags |= FENTTABLE_PLAYER;
@@ -2277,134 +2269,6 @@ void LoadAdjacentEntities(const char *pOldLevel, const char *pLandmarkName)
 		}
 	}
 	gGlobalVariables.pSaveData = NULL;
-}
-
-
-void PlayerStateName(client_t *cl, char *name, int size)
-{
-	char key[64];
-
-	if (cl->network_userid.m_SteamID)
-		Q_snprintf(key, sizeof(key), "%llu", (unsigned long long)cl->network_userid.m_SteamID);
-	else
-	{
-		MD5Context_t ctx;
-		unsigned char digest[16];
-		MD5Init(&ctx);
-		MD5Update(&ctx, (const unsigned char *)cl->name, Q_strlen(cl->name));
-		MD5Final(digest, &ctx);
-		Q_strlcpy(key, MD5_Print(digest));
-	}
-	Q_snprintf(name, size, "%sP%s.HLP", Host_SaveGameDirectory(), key);
-	COM_FixSlashes(name);
-}
-
-qboolean SavePlayerState(client_t *cl)
-{
-	char name[MAX_PATH];
-	int i;
-	edict_t *pent;
-	edict_t *pPlayer = cl->edict;
-	qboolean saved;
-	SAVE_HEADER header;
-	SAVERESTOREDATA *pSaveData;
-
-	if (cl->fakeclient || !(cl->active || cl->connected) || !pPlayer || !pPlayer->pvPrivateData)
-		return FALSE;
-
-	FS_CreateDirHierarchy(Host_SaveGameDirectory(), "GAMECONFIG");
-	pSaveData = SaveInit(0);
-
-	Q_memset(&header, 0, sizeof(header));
-	header.version = build_number();
-	header.entityCount = pSaveData->tableCount;
-	header.time = g_psv.time;
-	Q_strlcpy(header.mapName, g_psv.name);
-	pSaveData->time = 0.0f;
-	gEntityInterface.pfnSaveWriteFields(pSaveData, "Save Header", &header, gSaveHeaderDescription, ARRAYSIZE(gSaveHeaderDescription));
-	pSaveData->time = header.time;
-
-	for (i = 0; i < g_psv.num_edicts; i++)
-	{
-		pent = &g_psv.edicts[i];
-		// the player and the weapons and items it carries
-		if (pent != pPlayer && (pent->free || pent->v.aiment != pPlayer || pent->v.movetype != MOVETYPE_FOLLOW))
-			continue;
-
-		pSaveData->currentIndex = i;
-		pSaveData->pTable[i].location = pSaveData->size;
-		gEntityInterface.pfnSave(pent, pSaveData);
-		pSaveData->pTable[i].flags |= (pent == pPlayer) ? FENTTABLE_PLAYER : FENTTABLE_MOVEABLE;
-	}
-
-	PlayerStateName(cl, name, sizeof(name));
-	saved = SaveWriteGamestateFile(pSaveData, name);
-	SaveExit(pSaveData);
-	return saved;
-}
-
-qboolean RestorePlayerState(client_t *cl)
-{
-	char name[MAX_PATH];
-	const char *pfn;
-	int i;
-	qboolean restored = FALSE;
-	SAVE_HEADER header;
-	SAVERESTOREDATA *pSaveData;
-
-	PlayerStateName(cl, name, sizeof(name));
-	if (!FS_FileExists(name))
-	{
-		if (g_psvs.maxclients != 1)
-			return FALSE;
-
-		Q_snprintf(name, sizeof(name), "%sP*.HLP", Host_SaveGameDirectory());
-		COM_FixSlashes(name);
-		pfn = Sys_FindFirstPathID(name, "GAMECONFIG");
-		if (pfn)
-		{
-			Q_snprintf(name, sizeof(name), "%s%s", Host_SaveGameDirectory(), pfn);
-			COM_FixSlashes(name);
-		}
-		Sys_FindClose();
-		if (!pfn)
-			return FALSE;
-	}
-
-	pSaveData = LoadSaveDataFile(name, g_psv.name);
-	if (pSaveData)
-	{
-		ParseSaveTables(pSaveData, &header, 0);
-		if (!Q_stricmp(header.mapName, g_psv.name))
-		{
-			pSaveData->time = g_psv.time;
-			for (i = 0; i < pSaveData->tableCount; i++)
-			{
-				if (pSaveData->pTable[i].flags & FENTTABLE_PLAYER)
-					pSaveData->pTable[i].id = NUM_FOR_EDICT(cl->edict);
-			}
-			CreateEntityList(pSaveData, FENTTABLE_PLAYER | FENTTABLE_MOVEABLE);
-			restored = cl->edict->pvPrivateData != NULL;
-		}
-		SaveExit(pSaveData);
-	}
-	FS_RemoveFile(name, "GAMECONFIG");
-	return restored;
-}
-
-void RemovePlayerStates(void)
-{
-	char name[MAX_PATH];
-	const char *pfn;
-
-	Q_snprintf(name, sizeof(name), "%sP*.HLP", Host_SaveGameDirectory());
-	COM_FixSlashes(name);
-	for (pfn = Sys_FindFirstPathID(name, "GAMECONFIG"); pfn; pfn = Sys_FindNext(NULL))
-	{
-		Q_snprintf(name, sizeof(name), "%s%s", Host_SaveGameDirectory(), pfn);
-		FS_RemoveFile(name, "GAMECONFIG");
-	}
-	Sys_FindClose();
 }
 
 int FileSize(FileHandle_t pFile)
@@ -2470,7 +2334,7 @@ void DirectoryExtract(FileHandle_t pFile, int fileCount)
 		Q_snprintf(szName, sizeof(szName), "%s%s", Host_SaveGameDirectory(), fileName);
 		COM_FixSlashes(szName);
 		pCopy = FS_OpenPathID(szName, "wb", "GAMECONFIG");
-		FileCopy(pCopy, pFile, fileSize);
+		FileCopy(pCopy, pFile, fileCount);
 		FS_Close(pCopy);
 	}
 }
@@ -2548,7 +2412,7 @@ void Host_Changelevel2_f(void)
 		Con_Printf("Only the server may changelevel\n");
 		return;
 	}
-	if (!SV_IsSaveRestoreGame())
+	if (g_psvs.maxclients > 1)
 	{
 		Con_Printf("changelevel2 <levelname> : not for use with multiplayer games\n");
 		return;
@@ -2560,7 +2424,7 @@ void Host_Changelevel2_f(void)
 	Q_strncpy(level, Cmd_Argv(1), sizeof(level) - 1);
 	level[sizeof(level) - 1] = 0;
 
-	if (Cmd_Argc() != 2 && Cmd_Argv(2)[0])
+	if (Cmd_Argc() != 2)
 	{
 		startspot = &_startspot[0];
 		Q_strncpy(_startspot, Cmd_Argv(2), sizeof(_startspot) - 1);
@@ -2573,18 +2437,6 @@ void Host_Changelevel2_f(void)
 	oldlevel[sizeof(oldlevel) - 1] = 0;
 
 	pSaveData = SaveGamestate();
-	RemovePlayerStates();
-
-	if(g_bIsDedicatedServer) {
-		for (int i = 0; i < g_psvs.maxclients; i++)
-			g_psvs.clients[i].crcValue = 0;
-		Netchan_Clear(&g_pcls.netchan);
-		SZ_Clear(&g_pcls.netchan.message);
-	}
-
-	if (g_psvs.maxclients > 1)
-		SV_InactivateClients();
-
 	SV_ServerShutdown();
 	FS_LogLevelLoadStarted(level);
 

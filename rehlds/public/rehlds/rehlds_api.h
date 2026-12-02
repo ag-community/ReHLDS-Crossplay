@@ -32,14 +32,13 @@
 #include "hookchains.h"
 #include "FlightRecorder.h"
 #include "IMessageManager.h"
-#include "usermsg.h"
 #include "interface.h"
 #include "model.h"
 #include "ObjectList.h"
 #include "pr_dlls.h"
 
 #define REHLDS_API_VERSION_MAJOR 3
-#define REHLDS_API_VERSION_MINOR 17
+#define REHLDS_API_VERSION_MINOR 15
 
 //Steam_NotifyClientConnect hook
 typedef IHookChain<qboolean, IGameClient*, const void*, unsigned int> IRehldsHook_Steam_NotifyClientConnect;
@@ -265,30 +264,6 @@ typedef IHookChainRegistry<bool, edict_t*, edict_t*> IRehldsHookRegistry_SV_Allo
 typedef IVoidHookChain<sizebuf_t *> IRehldsHook_SV_SendResources;
 typedef IVoidHookChainRegistry<sizebuf_t *> IRehldsHookRegistry_SV_SendResources;
 
-//MapSoundIndex hook
-typedef IHookChain<int, int> IRehldsHook_MapSoundIndex;
-typedef IHookChainRegistry<int, int> IRehldsHookRegistry_MapSoundIndex;
-
-//SV_LoadEntities hook
-typedef IVoidHookChain<> IRehldsHook_SV_LoadEntities;
-typedef IVoidHookChainRegistry<> IRehldsHookRegistry_SV_LoadEntities;
-
-//SV_SendUserReg hook
-typedef IVoidHookChain<sizebuf_t*, UserMsg*> IRehldsHook_SV_SendUserReg;
-typedef IVoidHookChainRegistry<sizebuf_t*, UserMsg*> IRehldsHookRegistry_SV_SendUserReg;
-
-//SV_WriteBaselineMessage hook
-typedef IVoidHookChain<> IRehldsHook_SV_WriteBaselineMessage;
-typedef IVoidHookChainRegistry<> IRehldsHookRegistry_SV_WriteBaselineMessage;
-
-//SV_SendClientDatagram hook
-typedef IHookChain<qboolean, IGameClient*> IRehldsHook_SV_SendClientDatagram;
-typedef IHookChainRegistry<qboolean, IGameClient*> IRehldsHookRegistry_SV_SendClientDatagram;
-
-//SV_HullForStudioModel hook
-typedef IHookChain<hull_t *, const edict_t *, const vec_t *, const vec_t *, vec_t *, int *> IRehldsHook_SV_HullForStudioModel;
-typedef IHookChainRegistry<hull_t *, const edict_t *, const vec_t *, const vec_t *, vec_t *, int *> IRehldsHookRegistry_SV_HullForStudioModel;
-
 class IRehldsHookchains {
 public:
 	virtual ~IRehldsHookchains() { }
@@ -349,12 +324,6 @@ public:
 	virtual IRehldsHookRegistry_SV_ClientPrintf* SV_ClientPrintf() = 0;
 	virtual IRehldsHookRegistry_SV_AllowPhysent* SV_AllowPhysent() = 0;
 	virtual IRehldsHookRegistry_SV_SendResources* SV_SendResources() = 0;
-	virtual IRehldsHookRegistry_MapSoundIndex* MapSoundIndex() = 0;
-	virtual IRehldsHookRegistry_SV_LoadEntities* SV_LoadEntities() = 0;
-	virtual IRehldsHookRegistry_SV_SendUserReg* SV_SendUserReg() = 0;
-	virtual IRehldsHookRegistry_SV_WriteBaselineMessage* SV_WriteBaselineMessage() = 0;
-	virtual IRehldsHookRegistry_SV_SendClientDatagram* SV_SendClientDatagram() = 0;
-	virtual IRehldsHookRegistry_SV_HullForStudioModel* SV_HullForStudioModel() = 0;
 };
 
 struct RehldsFuncs_t {
@@ -412,9 +381,7 @@ struct RehldsFuncs_t {
 	void(*AddCvarListener)(const char *var_name, cvar_callback_t func);
 	void(*RemoveExtDll)(void *hModule);
 	void(*RemoveCvarListener)(const char *var_name, cvar_callback_t func);
-	void*(*GetExtDll)(int iExtDll);
 	ENTITYINIT(*GetEntityInit)(char *pszClassName);
-	void(*SV_StudioSetupBones)(struct model_s* pModel, float frame, int sequence, const vec_t* angles, const vec_t* origin, const unsigned char* pcontroller, const unsigned char* pblending, int iBone, const edict_t* edict);
 
 	// Read functions
 	int(*MSG_ReadChar)();

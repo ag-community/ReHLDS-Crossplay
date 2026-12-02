@@ -452,10 +452,6 @@ void SV_DropClient(client_t *cl, qboolean crash, const char *fmt, ...)
 
 void SV_DropClient_internal(client_t *cl, qboolean crash, const char *string)
 {
-	// singleplayer/coop: keep the player's state for when they come back, before ClientDisconnect strips the items
-	if (SV_IsSaveRestoreGame() && g_psv.active)
-		SavePlayerState(cl);
-
 	int i;
 	unsigned char final[512];
 	float connection_time;
@@ -1146,7 +1142,6 @@ int Host_Init(quakeparms_t *parms)
 	Netchan_Init();
 	DELTA_Init();
 	SV_Init();
-	Sequence_Init();
 	SystemWrapper_Init();
 	Host_Version();
 

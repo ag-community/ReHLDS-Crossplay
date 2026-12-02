@@ -413,11 +413,6 @@ qboolean SV_IsPlayerIndex(int index)
 	return (index >= 1 && index <= g_psvs.maxclients);
 }
 
-qboolean SV_IsSaveRestoreGame(void)
-{
-	return g_psvs.maxclients == 1 || coop.value != 0.0f;
-}
-
 #ifdef _WIN32
 qboolean __declspec(naked) SV_IsPlayerIndex_wrapped(int index)
 {
@@ -776,11 +771,6 @@ qboolean SV_BuildSoundMsg(edict_t *entity, int channel, const char *sample, int 
 			Con_Printf("%s: %s not precached (%d)\n", __func__, sample, sound_num);
 			return FALSE;
 		}
-		sound_num = MapSoundIndex(sound_num);
-		if(!sound_num) {
-			Con_Printf("%s: %s mapped to zero!\n", __func__, sample, sound_num);
-			return FALSE;
-		}
 	}
 
 	int ent = NUM_FOR_EDICT(entity);
@@ -810,14 +800,6 @@ qboolean SV_BuildSoundMsg(edict_t *entity, int channel, const char *sample, int 
 	MSG_EndBitWriting(buffer);
 
 	return TRUE;
-}
-
-int MapSoundIndex_internal(int sound_num) {
-	return sound_num;
-}
-
-int MapSoundIndex(int sound_num) {
-	return g_RehldsHookchains.m_MapSoundIndex.callChain(MapSoundIndex_internal, sound_num);
 }
 
 int SV_HashString(const char *string, int iBounds)
@@ -851,7 +833,7 @@ int EXT_FUNC SV_LookupSoundIndex(const char *sample)
 		SV_BuildHashedSoundLookupTable();
 	}
 
-	int starting_index = SV_HashString(sample, MAX_SOUNDS_HASHLOOKUP_SIZE);
+	int starting_index = SV_HashString(sample, 1023);
 	index = starting_index;
 	while (g_psv.sound_precache_hashedlookup[index])
 	{
@@ -1258,12 +1240,6 @@ void EXT_FUNC SV_SendResources_internal(sizebuf_t *msg)
 #endif
 	for (int i = 0; i < g_psv.num_resources; i++, r++)
 	{
-		//I've changed MAX_MODELS and MAX_SOUNDS to 1024, so I better check that the clients will not know about that!
-		if((r->type == resourcetype_t::t_model || r->type == resourcetype_t::t_sound) && r->nIndex >= 512) {
-			Sys_Error("Sending a %s with index %s (must be < 512)!\n", r->type == resourcetype_t::t_model ? "model" : "sound");
-			return;
-		}
-
 		MSG_WriteBits(r->type, 4);
 		MSG_WriteBitString(r->szFileName);
 		MSG_WriteBits(r->nIndex, RESOURCE_INDEX_BITS);
@@ -1420,18 +1396,15 @@ void SV_WriteSpawn(sizebuf_t *msg)
 #endif // REHLDS_FIXES
 
 	if (g_psv.loadgame)
-		g_psv.paused = FALSE;
-
-	qboolean hasPlayer = FALSE;
-	if (SV_IsSaveRestoreGame() && !host_client->proxy)
 	{
-		if (g_GameClients[host_client - g_psvs.clients]->GetSpawnedOnce() && sv_player->pvPrivateData)
-			hasPlayer = TRUE;
-		else
-			hasPlayer = RestorePlayerState(host_client);
+		if (host_client->proxy)
+		{
+			Con_Printf("ERROR! Spectator mode doesn't work with saved game.\n");
+			return;
+		}
+		g_psv.paused = FALSE;
 	}
-
-	if (!hasPlayer)
+	else
 	{
 		g_psv.state = ss_loading;
 		ReleaseEntityDLLFields(sv_player);
@@ -1522,11 +1495,6 @@ void SV_WriteSpawn(sizebuf_t *msg)
 }
 
 void SV_SendUserReg(sizebuf_t *msg, UserMsg *pUserMsgs)
-{
-	g_RehldsHookchains.m_SV_SendUserReg.callChain(SV_SendUserReg_internal, msg, pUserMsgs);
-}
-
-void EXT_FUNC SV_SendUserReg_internal(sizebuf_t *msg, UserMsg* pUserMsgs)
 {
 	if (!pUserMsgs)
 		return;
@@ -2488,17 +2456,6 @@ void EXT_FUNC SV_ConnectClient_internal(void)
 			host_client->network_userid.idtype = AUTH_IDTYPE_STEAM;
 			host_client->network_userid.m_SteamID = 0;
 		}
-
-		if(SV_FilterUser(&client->network_userid)) {
-			SV_RejectConnection(&adr, "You have been banned from this server\n");
-			return;
-		}
-
-		if(SV_CheckForDuplicateSteamID(client) != -1) {
-			SV_RejectConnection(&adr, "Your UserID is already in use on this server.\n");
-			return;
-		}
-
 		Steam3Server()->NotifyClientConnectExtra(client);
 	}
 	else
@@ -5000,7 +4957,6 @@ void SV_WriteEntitiesToClient(client_t *client, sizebuf_t *msg)
 			}
 
 			// Prevent spam "Non-sprite set to glow!" in console on client-side
-#ifdef FIX_NSSTG_SPAM
 			if (entityState.rendermode == kRenderGlow
 				&& (entityState.modelindex >= 0 && entityState.modelindex < MAX_MODELS)
 				&& g_psv.models[entityState.modelindex]
@@ -5008,7 +4964,6 @@ void SV_WriteEntitiesToClient(client_t *client, sizebuf_t *msg)
 			{
 				entityState.rendermode = kRenderNormal;
 			}
-#endif
 		}
 		else
 		{
@@ -5044,15 +4999,7 @@ void SV_CleanupEnts(void)
 	}
 }
 
-qboolean EXT_FUNC SV_SendClientDatagram_hook(IGameClient* cl) {
-	return SV_SendClientDatagram_internal(cl->GetClient());
-}
-
-qboolean SV_SendClientDatagram(client_t* client) {
-	return g_RehldsHookchains.m_SV_SendClientDatagram.callChain(SV_SendClientDatagram_hook, GetRehldsApiClient(client));
-}
-
-qboolean SV_SendClientDatagram_internal(client_t *client)
+qboolean SV_SendClientDatagram(client_t *client)
 {
 	unsigned char buf[MAX_DATAGRAM];
 	sizebuf_t msg;
@@ -5871,8 +5818,12 @@ void SV_CreateBaseline(void)
 	edict_t *svent;
 	int entnum;
 	qboolean player;
+	qboolean custom;
+	entity_state_t nullstate;
+	delta_t *pDelta;
 
 	g_psv.instance_baselines = &g_sv_instance_baselines;
+	Q_memset(&nullstate, 0, sizeof(entity_state_t));
 	SV_FindModelNumbers();
 
 	for (entnum = 0; entnum < g_psv.num_edicts; entnum++)
@@ -5927,46 +5878,33 @@ void SV_CreateBaseline(void)
 		}
 	}
 	gEntityInterface.pfnCreateInstancedBaselines();
-	SV_WriteBaselineMessage();
-}
-
-void SV_WriteBaselineMessage() {
-	g_RehldsHookchains.m_SV_WriteBaselineMessage.callChain(SV_WriteBaselineMessage_internal);
-}
-
-void SV_WriteBaselineMessage_internal() {
-	edict_t* svent;
-	int entnum;
-	qboolean custom;
-	entity_state_t nullstate;
-	delta_t* pDelta;
-
-	Q_memset(&nullstate, 0, sizeof(entity_state_t));
-
 	MSG_WriteByte(&g_psv.signon, svc_spawnbaseline);
 	MSG_StartBitWriting(&g_psv.signon);
-	for(entnum = 0; entnum < g_psv.num_edicts; entnum++) {
+	for (entnum = 0; entnum < g_psv.num_edicts; entnum++)
+	{
 		svent = &g_psv.edicts[entnum];
-		if(!svent->free && (g_psvs.maxclients >= entnum || svent->v.modelindex)) {
+		if (!svent->free && (g_psvs.maxclients >= entnum || svent->v.modelindex))
+		{
 			MSG_WriteBits(entnum, 11);
 			MSG_WriteBits(g_psv.baselines[entnum].entityType, 2);
 			custom = ~g_psv.baselines[entnum].entityType & ENTITY_NORMAL;
-			if(custom)
+			if (custom)
 				pDelta = g_pcustomentitydelta;
-			else {
+			else
+			{
 				pDelta = g_pplayerdelta;
-				if(!SV_IsPlayerIndex(entnum))
+				if (!SV_IsPlayerIndex(entnum))
 					pDelta = g_pentitydelta;
 			}
 
-			DELTA_WriteDelta((byte*)&nullstate, (byte*)&(g_psv.baselines[entnum]), TRUE, pDelta, NULL);
+			DELTA_WriteDelta((byte *)&nullstate, (byte *)&(g_psv.baselines[entnum]), TRUE, pDelta, NULL);
 		}
 	}
 
 	MSG_WriteBits(0xFFFF, 16);
 	MSG_WriteBits(g_psv.instance_baselines->number, 6);
-	for(entnum = 0; entnum < g_psv.instance_baselines->number; entnum++)
-		DELTA_WriteDelta((byte*)&nullstate, (byte*)&(g_psv.instance_baselines->baseline[entnum]), TRUE, g_pentitydelta, NULL);
+	for (entnum = 0; entnum < g_psv.instance_baselines->number; entnum++)
+		DELTA_WriteDelta((byte *)&nullstate, (byte *)&(g_psv.instance_baselines->baseline[entnum]), TRUE, g_pentitydelta, NULL);
 
 	MSG_EndBitWriting(&g_psv.signon);
 }
@@ -6208,6 +6146,7 @@ void EXT_FUNC SV_ActivateServer_internal(int runPhysics)
 	unsigned char data[NET_MAX_PAYLOAD];
 	sizebuf_t msg;
 	client_t *cl;
+	UserMsg *pTemp;
 	char szCommand[256];
 
 	Q_memset(&msg, 0, sizeof(sizebuf_t));
@@ -6326,7 +6265,7 @@ int SV_SpawnServer(qboolean bIsDemo, char *server, char *startspot)
 	char *pszhost;
 	char oldname[64];
 
-	if (g_psv.active && !SV_IsSaveRestoreGame())
+	if (g_psv.active)
 	{
 		cl = g_psvs.clients;
 		for (i = 0; i < g_psvs.maxclients; i++, cl++)
@@ -6353,7 +6292,7 @@ int SV_SpawnServer(qboolean bIsDemo, char *server, char *startspot)
 	Log_Open();
 	Log_Printf("Loading map \"%s\"\n", server);
 	Log_PrintServerVars();
-	NET_Config(g_bIsDedicatedServer);
+	NET_Config((qboolean)(g_psvs.maxclients > 1));
 
 	pszhost = Cvar_VariableString("hostname");
 	if (pszhost && *pszhost == '\0')
@@ -6482,7 +6421,7 @@ int SV_SpawnServer(qboolean bIsDemo, char *server, char *startspot)
 	g_psv.num_edicts = g_psvs.maxclients + 1;
 
 	cl = g_psvs.clients;
-	for (i = 1; i <= g_psvs.maxclients; i++, cl++)
+	for (i = 1; i < g_psvs.maxclients; i++, cl++)
 		cl->edict = &g_psv.edicts[i];
 
 	gGlobalVariables.maxClients = g_psvs.maxclients;
@@ -6532,7 +6471,7 @@ int SV_SpawnServer(qboolean bIsDemo, char *server, char *startspot)
 	}
 	ContinueLoadingProgressBar("Server", 6, 0.0);
 
-	if (!g_bIsDedicatedServer)
+	if (g_psvs.maxclients <= 1)
 		g_psv.worldmapCRC = 0;
 	else
 	{
@@ -6586,15 +6525,10 @@ int SV_SpawnServer(qboolean bIsDemo, char *server, char *startspot)
 	g_psv.edicts->v.solid = SOLID_BSP;
 	g_psv.edicts->v.movetype = MOVETYPE_PUSH;
 
-#ifdef REHLDS_FIXES
-	gGlobalVariables.deathmatch_ = coop.value != 0.0f ? 0.0f : deathmatch.value;
-	gGlobalVariables.coop_ = coop.value;
-#else
-	if(coop.value == 0.0f)
+	if (coop.value == 0.0f)
 		gGlobalVariables.deathmatch_ = deathmatch.value;
 	else
 		gGlobalVariables.coop_ = coop.value;
-#endif
 
 	gGlobalVariables.serverflags = g_psvs.serverflags;
 	gGlobalVariables.mapname = (size_t)g_psv.name - (size_t)pr_strings;
@@ -6604,12 +6538,7 @@ int SV_SpawnServer(qboolean bIsDemo, char *server, char *startspot)
 	return 1;
 }
 
-
-void SV_LoadEntities() {
-	g_RehldsHookchains.m_SV_LoadEntities.callChain(SV_LoadEntities_internal);
-}
-
-void SV_LoadEntities_internal(void)
+void SV_LoadEntities(void)
 {
 #ifdef REHLDS_FIXES
 	if (sv_use_entity_file.value > 0.0f)
@@ -6696,13 +6625,13 @@ int EXT_FUNC SV_RegUserMsg(const char *pszName, int iSize)
 
 	for (UserMsg *pMsg = sv_gpUserMsgs; pMsg; pMsg = pMsg->next)
 	{
-		if (iSize == pMsg->iSize && !Q_strcmp(pszName, pMsg->szName))
+		if (!Q_strcmp(pszName, pMsg->szName))
 			return pMsg->iMsg;
 	}
 
 	for (UserMsg *pMsg = sv_gpNewUserMsgs; pMsg; pMsg = pMsg->next)
 	{
-		if (iSize == pMsg->iSize && !Q_strcmp(pszName, pMsg->szName))
+		if (!Q_strcmp(pszName, pMsg->szName))
 			return pMsg->iMsg;
 	}
 

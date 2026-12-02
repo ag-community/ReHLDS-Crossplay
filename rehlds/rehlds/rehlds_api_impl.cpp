@@ -418,20 +418,10 @@ void EXT_FUNC RemoveExtDll_api(void *hModule)
 				i = g_iextdllMac;
 			}
 
-			if(g_rgextdll[i].functionTable)
-				Mem_Free(g_rgextdll[i].functionTable);
-
 			Q_memset(&g_rgextdll[i], 0, sizeof(g_rgextdll[0]));
 			break;
 		}
 	}
-}
-
-void* EXT_FUNC GetExtDll_api(int iExtDll) {
-	if(iExtDll < 0 || iExtDll >= g_iextdllMac)
-		return NULL;
-
-	return g_rgextdll[iExtDll].lDLLHandle;
 }
 
 void EXT_FUNC AddCvarListener_api(const char *var_name, cvar_callback_t func)
@@ -562,9 +552,7 @@ RehldsFuncs_t g_RehldsApiFuncs =
 	&AddCvarListener_api,
 	&RemoveExtDll_api,
 	&RemoveCvarListener_api,
-	&GetExtDll_api,
 	&GetEntityInit_api,
-	&SV_StudioSetupBones,
 	&MSG_ReadChar_api,
 	&MSG_ReadByte_api,
 	&MSG_ReadLong_api,
@@ -935,30 +923,6 @@ IRehldsHookRegistry_SV_AllowPhysent* CRehldsHookchains::SV_AllowPhysent() {
 
 IRehldsHookRegistry_SV_SendResources* CRehldsHookchains::SV_SendResources() {
 	return &m_SV_SendResources;
-}
-
-IRehldsHookRegistry_MapSoundIndex* CRehldsHookchains::MapSoundIndex() {
-	return &m_MapSoundIndex;
-}
-
-IRehldsHookRegistry_SV_LoadEntities* CRehldsHookchains::SV_LoadEntities() {
-	return &m_SV_LoadEntities;
-}
-
-IRehldsHookRegistry_SV_SendUserReg* CRehldsHookchains::SV_SendUserReg() {
-	return &m_SV_SendUserReg;
-}
-
-IRehldsHookRegistry_SV_WriteBaselineMessage* CRehldsHookchains::SV_WriteBaselineMessage() {
-	return &m_SV_WriteBaselineMessage;
-}
-
-IRehldsHookRegistry_SV_SendClientDatagram* CRehldsHookchains::SV_SendClientDatagram() {
-	return &m_SV_SendClientDatagram;
-}
-
-IRehldsHookRegistry_SV_HullForStudioModel* CRehldsHookchains::SV_HullForStudioModel() {
-	return &m_SV_HullForStudioModel;
 }
 
 int EXT_FUNC CRehldsApi::GetMajorVersion()

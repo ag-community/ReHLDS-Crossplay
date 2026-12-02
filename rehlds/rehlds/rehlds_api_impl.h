@@ -258,30 +258,6 @@ typedef IHookChainRegistryImpl<bool, edict_t*, edict_t*> CRehldsHookRegistry_SV_
 typedef IVoidHookChainImpl<sizebuf_t *> CRehldsHook_SV_SendResources;
 typedef IVoidHookChainRegistryImpl<sizebuf_t *> CRehldsHookRegistry_SV_SendResources;
 
-//MapSoundIndex hook
-typedef IHookChainImpl<int, int> CRehldsHook_MapSoundIndex;
-typedef IHookChainRegistryImpl<int, int> CRehldsHookRegistry_MapSoundIndex;
-
-//SV_LoadEntities hook
-typedef IVoidHookChainImpl<> CRehldsHook_SV_LoadEntities;
-typedef IVoidHookChainRegistryImpl<> CRehldsHookRegistry_SV_LoadEntities;
-
-//SV_SendUserReg hook
-typedef IVoidHookChainImpl<sizebuf_t*, UserMsg*> CRehldsHook_SV_SendUserReg;
-typedef IVoidHookChainRegistryImpl<sizebuf_t*, UserMsg*> CRehldsHookRegistry_SV_SendUserReg;
-
-//SV_WriteBaselineMessage hook
-typedef IVoidHookChainImpl<> CRehldsHook_SV_WriteBaselineMessage;
-typedef IVoidHookChainRegistryImpl<> CRehldsHookRegistry_SV_WriteBaselineMessage;
-
-//SV_SendClientDatagram hook
-typedef IHookChainImpl<qboolean, IGameClient*> CRehldsHook_SV_SendClientDatagram;
-typedef IHookChainRegistryImpl<qboolean, IGameClient*> CRehldsHookRegistry_SV_SendClientDatagram;
-
-//SV_HullForStudioModel hook
-typedef IHookChainImpl<hull_t *, const edict_t *, const vec_t *, const vec_t *, vec_t *, int *> CRehldsHook_SV_HullForStudioModel;
-typedef IHookChainRegistryImpl<hull_t *, const edict_t *, const vec_t *, const vec_t *, vec_t *, int *> CRehldsHookRegistry_SV_HullForStudioModel;
-
 class CRehldsHookchains : public IRehldsHookchains {
 public:
 	CRehldsHookRegistry_Steam_NotifyClientConnect m_Steam_NotifyClientConnect;
@@ -340,12 +316,6 @@ public:
 	CRehldsHookRegistry_SV_ClientPrintf m_SV_ClientPrintf;
 	CRehldsHookRegistry_SV_AllowPhysent m_SV_AllowPhysent;
 	CRehldsHookRegistry_SV_SendResources m_SV_SendResources;
-	CRehldsHookRegistry_MapSoundIndex m_MapSoundIndex;
-	CRehldsHookRegistry_SV_LoadEntities m_SV_LoadEntities;
-	CRehldsHookRegistry_SV_SendUserReg m_SV_SendUserReg;
-	CRehldsHookRegistry_SV_WriteBaselineMessage m_SV_WriteBaselineMessage;
-	CRehldsHookRegistry_SV_SendClientDatagram m_SV_SendClientDatagram;
-	CRehldsHookRegistry_SV_HullForStudioModel m_SV_HullForStudioModel;
 
 public:
 	EXT_FUNC virtual IRehldsHookRegistry_Steam_NotifyClientConnect* Steam_NotifyClientConnect();
@@ -404,12 +374,6 @@ public:
 	EXT_FUNC virtual IRehldsHookRegistry_SV_ClientPrintf* SV_ClientPrintf();
 	EXT_FUNC virtual IRehldsHookRegistry_SV_AllowPhysent* SV_AllowPhysent();
 	EXT_FUNC virtual IRehldsHookRegistry_SV_SendResources* SV_SendResources();
-	EXT_FUNC virtual IRehldsHookRegistry_MapSoundIndex* MapSoundIndex();
-	EXT_FUNC virtual IRehldsHookRegistry_SV_LoadEntities* SV_LoadEntities();
-	EXT_FUNC virtual IRehldsHookRegistry_SV_SendUserReg* SV_SendUserReg();
-	EXT_FUNC virtual IRehldsHookRegistry_SV_WriteBaselineMessage* SV_WriteBaselineMessage();
-	EXT_FUNC virtual IRehldsHookRegistry_SV_SendClientDatagram* SV_SendClientDatagram();
-	EXT_FUNC virtual IRehldsHookRegistry_SV_HullForStudioModel* SV_HullForStudioModel();
 };
 
 extern CRehldsHookchains g_RehldsHookchains;
