@@ -1,9 +1,19 @@
+# build outputs
 **/build
-*.iml
-*.bat
-*.log
-*.lnk
-*.aps
+/build-unittests
+/publish
+
+# nix
+/result
+/result-*
+
+# direnv
+/.direnv
+
+# generated version
+rehlds/version/appversion.h
+
+# visual studio
 **/msvc/Debug*
 **/msvc/*/Debug*
 **/msvc/Release*
@@ -21,10 +31,9 @@
 **/msvc/.vs
 **/msvc/ipch
 
-rehlds/version/appversion.h
-
-/.direnv
-/result
-/result-*
-/build-unittests
-/publish
+# misc
+*.iml
+*.bat
+*.log
+*.lnk
+*.aps
