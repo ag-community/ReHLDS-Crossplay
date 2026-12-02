@@ -1,4 +1,6 @@
-#!/bin/bash
+#!/usr/bin/env bash
+
+set -e
 
 main()
 {
@@ -41,7 +43,7 @@ main()
 	rm -rf build
 	mkdir build
 	pushd build &> /dev/null
-	CC=$CC CXX=$CXX cmake ${args[@]} ..
+	CC=$CC CXX=$CXX cmake "${args[@]}" ..
 	make ${jobs}
 	popd > /dev/null
 }
@@ -54,7 +56,4 @@ help()
 }
 
 # Initialize
-main $*
-
-# Exit normally
-exit 0
+main "$@"

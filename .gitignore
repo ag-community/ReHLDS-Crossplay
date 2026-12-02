@@ -22,3 +22,9 @@
 **/msvc/ipch
 
 rehlds/version/appversion.h
+
+/.direnv
+/result
+/result-*
+/build-unittests
+/publish
