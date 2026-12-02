@@ -15,6 +15,7 @@
           releasePkgs.git
           releasePkgs.just
           releasePkgs.rsync
+          releasePkgs.patchelf
           toolchain
         ];
 

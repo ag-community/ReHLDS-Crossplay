@@ -32,6 +32,9 @@ release: build
     @cp build/rehlds/HLTV/DemoPlayer/demoplayer.so publish/bin/linux32/
     @cp build/rehlds/HLTV/Director/director.so publish/bin/linux32/valve/dlls/
     @cp build/rehlds/filesystem/FileSystem_Stdio/filesystem_stdio.so publish/bin/linux32/
+    @for f in publish/bin/linux32/*.so publish/bin/linux32/valve/dlls/*.so; do patchelf --set-rpath '$ORIGIN/.' "$f"; done
+    @patchelf --set-interpreter /lib/ld-linux.so.2 --set-rpath '$ORIGIN/.' publish/bin/linux32/hlds_linux
+    @patchelf --set-interpreter /lib/ld-linux.so.2 --set-rpath '$ORIGIN/.' publish/bin/linux32/hltv
     @cp rehlds/version/appversion.h publish/appversion.h
     @mkdir -p publish/hlsdk
     @rsync -a rehlds/common/ publish/hlsdk/common/
