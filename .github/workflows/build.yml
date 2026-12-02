@@ -1,6 +1,4 @@
 name: C/C++ CI
-permissions:
-  contents: write
 
 on:
   push:
@@ -14,6 +12,13 @@ on:
   release:
     types: [published]
   workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
 
 jobs:
   windows:
@@ -30,12 +35,13 @@ jobs:
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
 
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Setup MSBuild
-        uses: microsoft/setup-msbuild@v2
+        uses: microsoft/setup-msbuild@30375c66a4eea26614e0d39710365f22f8b0af57 # v3
 
       - name: Select PlatformToolset
         id: select_toolset
@@ -44,7 +50,7 @@ jobs:
           $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
           $vs2019 = & $vswhere -products * -version "[16.0,17.0)" -property installationPath -latest
           $vs2022 = & $vswhere -products * -version "[17.0,)" -property installationPath -latest
-          
+
           if ($vs2019) {
             "toolset=v140_xp" >> $env:GITHUB_OUTPUT
             Write-Host "Selected v140_xp toolset"
@@ -66,7 +72,7 @@ jobs:
         run: |
           mkdir publish\debug
           mkdir publish\bin\win32\valve\dlls
-          
+
           move msvc\${{ env.buildRelease }}\hlds.exe publish\bin\win32\hlds.exe
           move msvc\${{ env.buildRelease }}\swds.dll publish\bin\win32\swds.dll
           move msvc\${{ env.buildRelease }}\hlds.pdb publish\debug\hlds.pdb
@@ -74,24 +80,62 @@ jobs:
           copy rehlds\lib\steam_api.dll publish\bin\win32\steam_api.dll
 
       - name: Deploy artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: win32
+          path: publish/*
+
+  linux:
+    name: 'Linux'
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Setup Nix
+        uses: nixbuild/nix-quick-install-action@e0ea8f6061c766e5c1d927cea8be769a1c5108a9 # v36
+
+      - name: Cache Nix
+        uses: nix-community/cache-nix-action@7df957e333c1e5da7721f60227dbba6d06080569 # v7.0.2
+        with:
+          primary-key: nix-${{ runner.os }}-${{ hashFiles('**/flake.lock') }}
+
+      - name: Test and build
+        run: nix develop --command bash -c 'set -euo pipefail; just test && just check-release'
+
+      - name: Deploy artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux32
           path: publish/*
 
   publish:
     name: 'Publish'
     runs-on: ubuntu-24.04
-    needs: [windows]
+    needs: [windows, linux]
+    permissions:
+      contents: write
 
     steps:
       - name: Deploying windows artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: win32
 
+      - name: Deploying linux artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: linux32
+
+      - name: Package linux
+        run: tar -czf rehlds-linux32.tar.gz bin/linux32 hlsdk appversion.h
+
       - name: Release artifacts
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
         id: publish-job
         if: |
           startsWith(github.ref, 'refs/tags/')
@@ -99,6 +143,7 @@ jobs:
           files: |
             bin/win32/*
             debug/*
+            rehlds-linux32.tar.gz
 
         env:
           GITHUB_TOKEN: ${{ secrets.API_TOKEN }}
